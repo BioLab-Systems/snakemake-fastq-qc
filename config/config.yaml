@@ -1,0 +1,10 @@
+# One row for each sample: its name and its two FASTQ files.
+samples: config/samples.tsv
+
+# Reads with a mean quality under this, or shorter than this after trimming, are dropped.
+min_mean_quality: 20
+min_length: 50
+
+# How many read pairs of each sample to keep in the subsample, and the seed that chooses them.
+subsample_pairs: 200
+subsample_seed: 11

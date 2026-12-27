@@ -1,0 +1,126 @@
+# Quality checks and trimming of paired FASTQ files, one tool in each conda environment.
+
+import csv
+
+from snakemake.utils import min_version
+
+min_version("8.0")
+
+
+configfile: "config/config.yaml"
+
+
+with open(config["samples"], newline="") as sheet:
+    SAMPLES = {row["sample"]: row for row in csv.DictReader(sheet, delimiter="\t")}
+
+
+wildcard_constraints:
+    sample="|".join(SAMPLES),
+
+
+rule all:
+    input:
+        "results/summary.tsv",
+        expand("results/{sample}/subsample_R{read}.fastq", sample=SAMPLES, read=[1, 2]),
+        expand("results/{sample}/composition.tsv", sample=SAMPLES),
+        expand("results/{sample}/lengths.tsv", sample=SAMPLES),
+
+
+rule raw_stats:
+    input:
+        r1=lambda w: SAMPLES[w.sample]["fq1"],
+        r2=lambda w: SAMPLES[w.sample]["fq2"],
+    output:
+        "results/{sample}/raw_stats.tsv",
+    conda:
+        "envs/seqkit.yaml"
+    threads: 2
+    shell:
+        "cat {input.r1} {input.r2} | seqkit stats --all --tabular --threads {threads} --stdin-label {wildcards.sample} > {output}"
+
+
+rule trim:
+    input:
+        r1=lambda w: SAMPLES[w.sample]["fq1"],
+        r2=lambda w: SAMPLES[w.sample]["fq2"],
+    output:
+        r1="results/{sample}/trimmed_R1.fastq.gz",
+        r2="results/{sample}/trimmed_R2.fastq.gz",
+        json="results/{sample}/fastp.json",
+        html="results/{sample}/fastp.html",
+    log:
+        "logs/{sample}.fastp.log",
+    params:
+        quality=config["min_mean_quality"],
+        length=config["min_length"],
+    conda:
+        "envs/fastp.yaml"
+    threads: 2
+    shell:
+        "fastp --in1 {input.r1} --in2 {input.r2} --out1 {output.r1} --out2 {output.r2}"
+        " --average_qual {params.quality} --length_required {params.length} --detect_adapter_for_pe"
+        " --thread {threads} --json {output.json} --html {output.html} 2> {log}"
+
+
+rule trimmed_stats:
+    input:
+        r1="results/{sample}/trimmed_R1.fastq.gz",
+        r2="results/{sample}/trimmed_R2.fastq.gz",
+    output:
+        "results/{sample}/trimmed_stats.tsv",
+    conda:
+        "envs/seqkit.yaml"
+    threads: 2
+    shell:
+        "zcat {input.r1} {input.r2} | seqkit stats --all --tabular --threads {threads} --stdin-label {wildcards.sample} > {output}"
+
+
+rule lengths:
+    input:
+        "results/{sample}/trimmed_R1.fastq.gz",
+    output:
+        "results/{sample}/lengths.tsv",
+    conda:
+        "envs/seqkit.yaml"
+    shell:
+        "seqkit fx2tab --name --length --gc --only-id {input} > {output}"
+
+
+rule subsample:
+    input:
+        r1="results/{sample}/trimmed_R1.fastq.gz",
+        r2="results/{sample}/trimmed_R2.fastq.gz",
+    output:
+        r1="results/{sample}/subsample_R1.fastq",
+        r2="results/{sample}/subsample_R2.fastq",
+    params:
+        seed=config["subsample_seed"],
+        pairs=config["subsample_pairs"],
+    conda:
+        "envs/seqtk.yaml"
+    shell:
+        "seqtk sample -s{params.seed} {input.r1} {params.pairs} > {output.r1}"
+        " && seqtk sample -s{params.seed} {input.r2} {params.pairs} > {output.r2}"
+
+
+rule composition:
+    input:
+        "results/{sample}/subsample_R1.fastq",
+    output:
+        "results/{sample}/composition.tsv",
+    conda:
+        "envs/seqtk.yaml"
+    shell:
+        "seqtk comp {input} > {output}"
+
+
+# One table of all samples, before and after trimming.
+rule summary:
+    input:
+        raw=expand("results/{sample}/raw_stats.tsv", sample=SAMPLES),
+        trimmed=expand("results/{sample}/trimmed_stats.tsv", sample=SAMPLES),
+    output:
+        "results/summary.tsv",
+    shell:
+        "awk 'BEGIN {{ OFS = \"\\t\" }} FNR == 1 {{ if (NR == 1) print \"stage\", $0; next }}"
+        " {{ print (FILENAME ~ /raw_stats/ ? \"raw\" : \"trimmed\"), $0 }}' {input.raw} {input.trimmed} > {output}"
