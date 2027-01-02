@@ -1,0 +1,5 @@
+# How the Snakemake workflow catalogue shows this workflow:
+# https://snakemake.github.io/snakemake-workflow-catalog
+usage:
+  software-stack-deployment:
+    conda: true
