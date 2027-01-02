@@ -1,0 +1,30 @@
+$schema: "https://json-schema.org/draft/2020-12/schema"
+type: object
+description: Settings in config/config.yaml
+properties:
+  samples:
+    type: string
+    description: Path to the tab-separated sample sheet
+    default: config/samples.tsv
+  min_mean_quality:
+    type: integer
+    description: Reads with a mean quality under this are dropped
+    default: 20
+  min_length:
+    type: integer
+    description: Reads shorter than this after trimming are dropped
+    default: 50
+  subsample_pairs:
+    type: integer
+    description: Number of read pairs of each sample to keep in the subsample
+    default: 200
+  subsample_seed:
+    type: integer
+    description: Random seed that chooses the read pairs of the subsample
+    default: 11
+required:
+  - samples
+  - min_mean_quality
+  - min_length
+  - subsample_pairs
+  - subsample_seed

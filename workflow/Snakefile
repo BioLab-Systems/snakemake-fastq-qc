@@ -32,11 +32,13 @@ rule raw_stats:
         r2=lambda w: SAMPLES[w.sample]["fq2"],
     output:
         "results/{sample}/raw_stats.tsv",
+    log:
+        "logs/{sample}.raw_stats.log",
     conda:
         "envs/seqkit.yaml"
     threads: 2
     shell:
-        "cat {input.r1} {input.r2} | seqkit stats --all --tabular --threads {threads} --stdin-label {wildcards.sample} > {output}"
+        "(cat {input.r1} {input.r2} | seqkit stats --all --tabular --threads {threads} --stdin-label {wildcards.sample} > {output}) 2> {log}"
 
 
 rule trim:
@@ -50,12 +52,12 @@ rule trim:
         html="results/{sample}/fastp.html",
     log:
         "logs/{sample}.fastp.log",
-    params:
-        quality=config["min_mean_quality"],
-        length=config["min_length"],
     conda:
         "envs/fastp.yaml"
     threads: 2
+    params:
+        quality=config["min_mean_quality"],
+        length=config["min_length"],
     shell:
         "fastp --in1 {input.r1} --in2 {input.r2} --out1 {output.r1} --out2 {output.r2}"
         " --average_qual {params.quality} --length_required {params.length} --detect_adapter_for_pe"
@@ -68,11 +70,13 @@ rule trimmed_stats:
         r2="results/{sample}/trimmed_R2.fastq.gz",
     output:
         "results/{sample}/trimmed_stats.tsv",
+    log:
+        "logs/{sample}.trimmed_stats.log",
     conda:
         "envs/seqkit.yaml"
     threads: 2
     shell:
-        "zcat {input.r1} {input.r2} | seqkit stats --all --tabular --threads {threads} --stdin-label {wildcards.sample} > {output}"
+        "(zcat {input.r1} {input.r2} | seqkit stats --all --tabular --threads {threads} --stdin-label {wildcards.sample} > {output}) 2> {log}"
 
 
 rule lengths:
@@ -80,10 +84,12 @@ rule lengths:
         "results/{sample}/trimmed_R1.fastq.gz",
     output:
         "results/{sample}/lengths.tsv",
+    log:
+        "logs/{sample}.lengths.log",
     conda:
         "envs/seqkit.yaml"
     shell:
-        "seqkit fx2tab --name --length --gc --only-id {input} > {output}"
+        "seqkit fx2tab --name --length --gc --only-id {input} > {output} 2> {log}"
 
 
 rule subsample:
@@ -93,14 +99,16 @@ rule subsample:
     output:
         r1="results/{sample}/subsample_R1.fastq",
         r2="results/{sample}/subsample_R2.fastq",
+    log:
+        "logs/{sample}.subsample.log",
+    conda:
+        "envs/seqtk.yaml"
     params:
         seed=config["subsample_seed"],
         pairs=config["subsample_pairs"],
-    conda:
-        "envs/seqtk.yaml"
     shell:
-        "seqtk sample -s{params.seed} {input.r1} {params.pairs} > {output.r1}"
-        " && seqtk sample -s{params.seed} {input.r2} {params.pairs} > {output.r2}"
+        "(seqtk sample -s{params.seed} {input.r1} {params.pairs} > {output.r1}"
+        " && seqtk sample -s{params.seed} {input.r2} {params.pairs} > {output.r2}) 2> {log}"
 
 
 rule composition:
@@ -108,10 +116,12 @@ rule composition:
         "results/{sample}/subsample_R1.fastq",
     output:
         "results/{sample}/composition.tsv",
+    log:
+        "logs/{sample}.composition.log",
     conda:
         "envs/seqtk.yaml"
     shell:
-        "seqtk comp {input} > {output}"
+        "seqtk comp {input} > {output} 2> {log}"
 
 
 # One table of all samples, before and after trimming.
@@ -121,6 +131,10 @@ rule summary:
         trimmed=expand("results/{sample}/trimmed_stats.tsv", sample=SAMPLES),
     output:
         "results/summary.tsv",
+    log:
+        "logs/summary.log",
+    conda:
+        "envs/gawk.yaml"
     shell:
-        "awk 'BEGIN {{ OFS = \"\\t\" }} FNR == 1 {{ if (NR == 1) print \"stage\", $0; next }}"
-        " {{ print (FILENAME ~ /raw_stats/ ? \"raw\" : \"trimmed\"), $0 }}' {input.raw} {input.trimmed} > {output}"
+        'awk \'BEGIN {{ OFS = "\\t" }} FNR == 1 {{ if (NR == 1) print "stage", $0; next }}'
+        ' {{ print (FILENAME ~ /raw_stats/ ? "raw" : "trimmed"), $0 }}\' {input.raw} {input.trimmed} > {output} 2> {log}'
